@@ -46,11 +46,12 @@ function beep(f,d=.1,type='sine'){
 }
 const say=(t,x,y,col='#fff')=>floats.push({t,x,y,col,life:1.6});
 
-// Omas heißen wie die Mitspieler; reichen die Namen nicht, kommen weitere Omas dazu.
+// Omas heißen nur wie die Mitspieler, bei wenigen Spielern auch mehrfach.
 function omaName(used){
-  const free=list=>list.map(n=>'Oma '+n).filter(n=>!used.includes(n));
-  const own=free(players.filter(n=>n!=='Spieler 1'));
-  return pick(own.length?own:free(NAMES));
+  const own=players.filter(n=>n!=='Spieler 1');
+  if(!own.length)return pick(NAMES.map(n=>'Oma '+n).filter(n=>!used.includes(n)));
+  const count=n=>used.filter(u=>u==='Oma '+n).length, least=Math.min(...own.map(count));
+  return 'Oma '+pick(own.filter(n=>count(n)===least));
 }
 
 function spawn(){
