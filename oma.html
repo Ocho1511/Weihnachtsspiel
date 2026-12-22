@@ -118,6 +118,7 @@ function serve(o){
 }
 
 const LIFT=45;
+let grab=null;
 const pos=e=>{const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*W,y:(e.clientY-r.top)/r.height*H}};
 cv.onpointerdown=e=>{
   if(state!=='play')return;
@@ -127,11 +128,22 @@ cv.onpointerdown=e=>{
   if(bottle){drink=bottle.type;beep(300,.05);return}
   const o=[...omas].reverse().find(o=>Math.hypot(pointer.x-o.x,pointer.y-(o.y-15))<50);
   if(!o||o.stun)return;
-  if(o.mode==='thirsty')serve(o);else{held=o;drag(o)}
+  grab={o,x:pointer.x,y:pointer.y};
+  if(o.mode==='thirsty')serve(o);
 };
-// Sofort mitziehen, nicht erst beim nächsten Bild.
-cv.onpointermove=e=>{if(held){pointer=pos(e);drag(held)}};
-cv.onpointerup=cv.onpointercancel=()=>{if(held){held.wait=Math.max(held.wait,5);held=null}};
+// Ziehen beginnt erst bei Bewegung, auch direkt nach dem letzten Glas.
+cv.onpointermove=e=>{
+  if(!held&&!grab)return;
+  pointer=pos(e);
+  if(!held){
+    if(Math.hypot(pointer.x-grab.x,pointer.y-grab.y)<8)return;
+    const o=grab.o;grab=null;
+    if(o.mode!=='tipsy'){say('Erst einschenken, dann ziehen!',o.x,o.y-84,'#ffd97a');return}
+    held=o;
+  }
+  drag(held);
+};
+cv.onpointerup=cv.onpointercancel=()=>{grab=null;if(held){held.wait=Math.max(held.wait,5);held=null}};
 
 function box(x,y,w,h,r,fill){g.fillStyle=fill;g.beginPath();g.roundRect(x,y,w,h,r);g.fill()}
 function dot(x,y,r,fill){g.fillStyle=fill;g.beginPath();g.arc(x,y,r,0,7);g.fill()}
