@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>Oma-Taxi</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-user-select:none;user-select:none}
+body{height:100dvh;background:#0d1a30;color:#fff;font:18px/1.45 system-ui,"Segoe UI",sans-serif;display:flex;justify-content:center;overflow:hidden}
+#wrap{position:relative;width:min(100vw,100dvh*9/16);height:100dvh;display:flex;align-items:center}
+canvas{width:100%;aspect-ratio:9/16;display:block;touch-action:none}
+#panel{position:absolute;inset:0;overflow:auto;background:#0d1a30f2;padding:20px}
+#panel[hidden]{display:none}
+h1{color:#ffd97a;font-size:32px;text-align:center;margin:8px 0}
+.box{background:#ffffff14;border-radius:16px;padding:14px;margin-top:12px}
+ul{padding-left:20px}
+input{font:inherit;width:100%;padding:10px;border:0;border-radius:10px;margin-top:8px;-webkit-user-select:text;user-select:text}
+button{font:inherit;font-weight:700;width:100%;border:0;border-radius:12px;padding:13px;margin-top:12px;background:#d63a46;color:#fff;cursor:pointer}
+button.ghost{background:#ffffff22;font-weight:400}
+table{width:100%;border-collapse:collapse}td{padding:6px 2px;border-bottom:1px solid #ffffff22}td:last-child{text-align:right}
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="c" width="720" height="1280"></canvas><div id="panel"></div></div>
+<script>
+const cv=document.querySelector('#c'), g=cv.getContext('2d'), panel=document.querySelector('#panel');
+const DURATION=90, W=360, H=640;
+const BED={x:6,y:52,w:150,h:108}, TAXI={x:204,y:52,w:150,h:108}, BAR_Y=556;
+const BOTTLES=[{type:'Sekt',x:14,w:160,col:'#e8c24a'},{type:'Wein',x:186,w:160,col:'#8e1f3f'}];
+const OBSTACLES=[{x:180,y:200,r:30,icon:'🎄'},{x:62,y:352,r:28,icon:'🪑'},{x:298,y:330,r:24,icon:'🐈'},{x:180,y:410,r:34,icon:'🦃'}];
+const SEATS=[[50,480],[138,505],[228,505],[316,480],[322,240]];
+const NAMES=['Erna','Hilde','Trude','Gisela','Lotte','Frieda','Waltraud','Rosi'];
+const DRESS=['#7b4bb3','#2f8f6b','#c2557a','#3a6fc4','#b0622a','#5c6b7a'];
+const SONGS=['♪ Last Christmas…','Ich ruf jetzt den Pfarrer an!','Früher war mehr Lametta!','Wer will mit mir tanzen?','Nur noch ein Schlückchen!','♪ Atemlos durch die Nacht'];
+const pick=a=>a[Math.random()*a.length|0];
+
+let players=[], turn=0, scores=[], state='menu', omas, floats, score, safe, left, drink, held, pointer, spawnIn, last;
+
+let audio;
+function beep(f,d=.1,type='sine'){
+  if(!audio)return;
+  const o=audio.createOscillator(), v=audio.createGain();
+  o.type=type;o.frequency.value=f;v.gain.setValueAtTime(.12,audio.currentTime);
+  v.gain.exponentialRampToValueAtTime(.001,audio.currentTime+d);
+  o.connect(v).connect(audio.destination);o.start();o.stop(audio.currentTime+d);
+}
+const say=(t,x,y,col='#fff')=>floats.push({t,x,y,col,life:1.6});
+
+function spawn(){
+  const free=SEATS.map((s,i)=>i).filter(i=>!omas.some(o=>o.seat===i));
+  if(!free.length)return;
+  const seat=pick(free), used=omas.map(o=>o.name);
+  omas.push({seat,x:SEATS[seat][0],y:SEATS[seat][1],name:pick(NAMES.filter(n=>!used.includes(n))),
+    dress:pick(DRESS),want:pick(['Sekt','Wein']),need:2+(Math.random()<.35),got:0,
+    mode:'thirsty',wait:14,goal:pick(['bed','taxi']),phase:Math.random()*6,stun:0,song:'',asleep:false});
+  beep(520,.15);
+}
+
+function begin(){
+  omas=[];floats=[];score=0;safe=0;left=DURATION;drink='Sekt';held=null;spawnIn=0;
+  panel.hidden=true;state='play';spawn();spawn();last=performance.now();
+}
+
+function update(dt){
+  left-=dt;
+  if(left<=0)return end();
+  spawnIn-=dt;
+  const max=left>60?3:left>30?4:5;
+  if(spawnIn<=0&&omas.length<max){spawn();spawnIn=3+left/25}
+  for(const o of omas){
+    o.phase+=dt*4;o.stun=Math.max(0,o.stun-dt);
+    if(o.mode==='thirsty'){
+      o.wait-=dt;
+      if(o.wait<=0){score-=20;o.wait=14;say('Hier verdurstet man ja! −20',o.x,o.y-60,'#ff9d9d');beep(180,.25,'square')}
+    }else if(o!==held&&!o.asleep){
+      o.wait-=dt;
+      if(o.wait<=0){o.asleep=true;score-=30;say(o.name+' schnarcht auf dem Boden! −30',o.x,o.y-60,'#ff9d9d');beep(110,.5,'sawtooth')}
+    }
+  }
+  if(held)drag(held,dt);
+  floats=floats.filter(f=>(f.life-=dt)>0);
+}
+
+// Die Oma torkelt dem Finger hinterher.
+function drag(o,dt){
+  const dx=pointer.x-o.x, dy=pointer.y-o.y, d=Math.hypot(dx,dy);
+  if(d>4){
+    const step=Math.min(d,(o.asleep?75:135)*dt), sway=Math.sin(o.phase)*(o.need*22)*dt;
+    o.x+=dx/d*step-dy/d*sway;o.y+=dy/d*step+dx/d*sway;
+  }
+  o.x=Math.max(22,Math.min(W-22,o.x));o.y=Math.max(80,Math.min(BAR_Y-32,o.y));
+  const hit=OBSTACLES.find(b=>Math.hypot(o.x-b.x,o.y-b.y)<b.r+14);
+  if(hit){
+    const a=Math.atan2(o.y-hit.y,o.x-hit.x);
+    o.x=hit.x+Math.cos(a)*(hit.r+30);o.y=hit.y+Math.sin(a)*(hit.r+30);
+    o.stun=1;held=null;score-=10;say('Hoppla! −10',o.x,o.y-50,'#ff9d9d');beep(150,.2,'square');return;
+  }
+  const inside=z=>o.x>z.x+10&&o.x<z.x+z.w-10&&o.y<z.y+z.h-10;
+  const zone=inside(BED)?'bed':inside(TAXI)?'taxi':null;
+  if(!zone)return;
+  if(zone===o.goal){
+    const pts=o.asleep?60:100+Math.round(Math.max(0,o.wait))*3;
+    score+=pts;safe++;say((zone==='bed'?'Gute Nacht! +':'Tschüüüss! +')+pts,o.x,o.y+20,'#8ff0b0');
+    beep(660,.1);setTimeout(()=>beep(990,.2),100);
+    omas.splice(omas.indexOf(o),1);held=null;
+  }else{
+    say(o.goal==='bed'?'Nein, ins BETT!':'Nein, nach HAUSE!',o.x,o.y+40,'#ffd97a');
+    o.y=BED.y+BED.h+24;held=null;o.stun=.6;beep(200,.2,'square');
+  }
+}
+
+function serve(o){
+  if(o.want!==drink){score-=10;say('Pfui! Ich will '+o.want+'! −10',o.x,o.y-60,'#ff9d9d');beep(170,.2,'square');return}
+  o.got++;score+=15;beep(440+o.got*140,.12);
+  if(o.got<o.need){o.want=pick(['Sekt','Wein']);o.wait=14;say('Prost! +15',o.x,o.y-60,'#8ff0b0')}
+  else{o.mode='tipsy';o.wait=13;o.song=pick(SONGS);say('Hicks!',o.x,o.y-60,'#ffd97a')}
+}
+
+const pos=e=>{const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*W,y:(e.clientY-r.top)/r.height*H}};
+cv.onpointerdown=e=>{
+  if(state!=='play')return;
+  e.preventDefault();cv.setPointerCapture(e.pointerId);
+  pointer=pos(e);
+  const bottle=pointer.y>BAR_Y&&BOTTLES.find(b=>pointer.x>=b.x&&pointer.x<=b.x+b.w);
+  if(bottle){drink=bottle.type;beep(300,.05);return}
+  const o=[...omas].reverse().find(o=>Math.hypot(pointer.x-o.x,pointer.y-o.y)<40);
+  if(!o||o.stun)return;
+  if(o.mode==='thirsty')serve(o);else held=o;
+};
+cv.onpointermove=e=>{if(held)pointer=pos(e)};
+cv.onpointerup=cv.onpointercancel=()=>{if(held){held.wait=Math.max(held.wait,5);held=null}};
+
+function box(x,y,w,h,r,fill){g.fillStyle=fill;g.beginPath();g.roundRect(x,y,w,h,r);g.fill()}
+function dot(x,y,r,fill){g.fillStyle=fill;g.beginPath();g.arc(x,y,r,0,7);g.fill()}
+function text(t,x,y,size=16,col='#fff',bold=true){g.fillStyle=col;g.font=`${bold?700:400} ${size}px system-ui,"Segoe UI",sans-serif`;g.textAlign='center';g.textBaseline='middle';g.fillText(t,x,y)}
+
+function drawOma(o){
+  const tipsy=o.mode==='tipsy';
+  g.save();g.translate(o.x,o.y);
+  g.save();
+  if(o.asleep&&o!==held)g.rotate(1.4);else if(tipsy)g.rotate(Math.sin(o.phase)*.22);
+  g.fillStyle=o.dress;g.beginPath();g.moveTo(-12,-4);g.lineTo(12,-4);g.lineTo(22,28);g.lineTo(-22,28);g.fill();
+  dot(0,-32,8,'#d9d9e0');dot(0,-17,16,'#d9d9e0');dot(0,-14,13,'#f4c9a8');
+  const flush=`rgba(230,50,60,${.15+o.got*.22})`;dot(-7,-10,4,flush);dot(7,-10,4,flush);
+  g.strokeStyle='#333';g.lineWidth=1.3;
+  for(const sx of[-5,5]){
+    g.beginPath();g.arc(sx,-16,4,0,7);g.stroke();
+    if(o.asleep){g.beginPath();g.moveTo(sx-3,-16);g.lineTo(sx+3,-16);g.stroke()}else dot(sx,-16,1.5,'#222');
+  }
+  g.beginPath();g.arc(0,-8,4,tipsy?0:.4,tipsy?3.14:2.7);g.stroke();
+  g.restore();
+  text(o.name,0,39,12,'#fff');
+  const icon=o.goal==='bed'?'🛏️ Bett':'🚕 Heim';
+  const label=o.mode==='thirsty'?(o.want==='Sekt'?'🥂 Sekt':'🍷 Wein'):(o.asleep?'💤 ':'')+icon;
+  box(-38,-70,76,24,12,o.mode==='thirsty'?'#fff':'#ffd97a');
+  text(label,0,-58,13,'#222');
+  if(!o.asleep){
+    const max=o.mode==='thirsty'?14:13, part=Math.max(0,Math.min(1,o.wait/max));
+    box(-30,-45,60,4,2,'#0006');box(-30,-45,60*part,4,2,part>.35?'#8ff0b0':'#ff6b6b');
+  }
+  if(tipsy&&!o.asleep&&o!==held&&Math.sin(o.phase/3)>.2)text(o.song,Math.max(-o.x+90,Math.min(W-o.x-90,0)),-84,11,'#ffe9a8',false);
+  g.restore();
+}
+
+function draw(){
+  g.setTransform(2,0,0,2,0,0);
+  box(0,0,W,H,0,'#7a4b32');
+  for(let y=40;y<BAR_Y;y+=34){g.fillStyle='#0001';g.fillRect(0,y,W,2)}
+  box(60,230,240,250,24,'#8f2f37');
+  box(BED.x,BED.y,BED.w,BED.h,14,'#3b4f86');box(20,64,44,30,8,'#fff');box(20,98,122,50,8,'#9db4ee');
+  text('🛏️ GÄSTEBETT',81,124,15,'#14204a');
+  box(TAXI.x,TAXI.y,TAXI.w,TAXI.h,14,'#22304a');text('🚕',279,93,44);text('TAXI NACH HAUSE',279,139,13,'#ffd97a');
+  for(const b of OBSTACLES)text(b.icon,b.x,b.y,b.r*1.9);
+  [...omas].sort((a,b)=>a.y-b.y).forEach(drawOma);
+  box(0,0,W,40,0,'#0d1a30');
+  text('⏱ '+Math.ceil(left),44,20,18,'#ffd97a');text(players[turn],180,20,16);text('★ '+score,312,20,18,'#8ff0b0');
+  box(0,BAR_Y,W,H-BAR_Y,0,'#3a2317');
+  for(const b of BOTTLES){
+    const on=drink===b.type;
+    box(b.x,BAR_Y+10,b.w,H-BAR_Y-20,14,on?b.col:'#ffffff1c');
+    if(on){g.strokeStyle='#fff';g.lineWidth=3;g.stroke()}
+    text((b.type==='Sekt'?'🍾 ':'🍷 ')+b.type,b.x+b.w/2,BAR_Y+42,24,on&&b.type==='Sekt'?'#222':'#fff');
+  }
+  for(const f of floats)text(f.t,Math.max(100,Math.min(W-100,f.x)),f.y-(1.6-f.life)*24,14,f.col);
+}
+
+function loop(now){
+  if(state==='play'){
+    update(Math.min(.05,(now-last)/1000));last=now;
+    if(state==='play')draw();
+  }
+  requestAnimationFrame(loop);
+}
+
+function show(html){panel.innerHTML=html;panel.hidden=false;panel.scrollTop=0}
+
+function menu(){
+  state='menu';
+  show(`<h1>👵🥂 Oma-Taxi</h1>
+  <div class="box">Heiligabend. Die Omas haben Durst, und jemand muss sie heil ins Bett bringen.
+  <ul><li>Flasche unten wählen, dann die Oma antippen.</li><li>Wenn sie „Hicks!“ sagt: mit dem Finger ins <b>Bett</b> oder ins <b>Taxi</b> ziehen.</li><li>Vorsicht: Baum, Stuhl, Katze und Braten.</li><li>Wer zu lange wartet, findet Oma schnarchend am Boden.</li></ul></div>
+  <div class="box">Wer spielt? (bis 6, nacheinander, je ${DURATION} Sekunden)
+  ${[0,1,2,3,4,5].map(i=>`<input maxlength="12" placeholder="Spieler ${i+1}" value="">`).join('')}</div>
+  <button id="go">Los geht's</button>`);
+  const inputs=[...panel.querySelectorAll('input')];
+  inputs.forEach((el,i)=>el.value=players[i]||'');
+  panel.querySelector('#go').onclick=()=>{
+    players=inputs.map(el=>el.value.trim()).filter(Boolean);
+    if(!players.length)players=['Spieler 1'];
+    scores=[];turn=0;audio=audio||new (window.AudioContext||window.webkitAudioContext)();handover();
+  };
+}
+
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function handover(){
+  state='wait';
+  show(`<h1>📱 ${esc(players[turn])} ist dran</h1><div class="box">Handy weitergeben. Die Omas warten schon.</div><button id="go">Start</button>`);
+  panel.querySelector('#go').onclick=begin;
+}
+
+function end(){
+  state='over';held=null;
+  scores.push({name:players[turn],score,safe});
+  turn++;
+  const rows=[...scores].sort((a,b)=>b.score-a.score).map((s,i)=>`<tr><td>${['🥇','🥈','🥉'][i]||i+1+'.'} ${esc(s.name)}</td><td>${s.safe} Oma${s.safe===1?'':'s'} ·${s.score} Punkte</td></tr>`).join('');
+  const more=turn<players.length;
+  show(`<h1>${more?'⏱ Zeit um!':'🏆 Siegerehrung'}</h1><div class="box"><table>${rows}</table></div>
+  <button id="go">${more?'Weiter':'Nochmal spielen'}</button>${more?'':'<button class="ghost" id="new">Andere Spieler</button>'}`);
+  panel.querySelector('#go').onclick=()=>{if(!more){scores=[];turn=0}handover()};
+  if(!more)panel.querySelector('#new').onclick=menu;
+}
+
+menu();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
