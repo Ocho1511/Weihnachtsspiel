@@ -46,11 +46,18 @@ function beep(f,d=.1,type='sine'){
 }
 const say=(t,x,y,col='#fff')=>floats.push({t,x,y,col,life:1.6});
 
+// Omas heißen wie die Mitspieler; reichen die Namen nicht, kommen weitere Omas dazu.
+function omaName(used){
+  const free=list=>list.map(n=>'Oma '+n).filter(n=>!used.includes(n));
+  const own=free(players.filter(n=>n!=='Spieler 1'));
+  return pick(own.length?own:free(NAMES));
+}
+
 function spawn(){
   const free=SEATS.map((s,i)=>i).filter(i=>!omas.some(o=>o.seat===i));
   if(!free.length)return;
   const seat=pick(free), used=omas.map(o=>o.name);
-  omas.push({seat,x:SEATS[seat][0],y:SEATS[seat][1],name:pick(NAMES.filter(n=>!used.includes(n))),
+  omas.push({seat,x:SEATS[seat][0],y:SEATS[seat][1],name:omaName(used),
     dress:pick(DRESS),want:pick(['Sekt','Wein']),need:2+(Math.random()<.35),got:0,
     mode:'thirsty',wait:14,goal:pick(['bed','taxi']),phase:Math.random()*6,stun:0,song:'',asleep:false});
   beep(520,.15);
