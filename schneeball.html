@@ -30,8 +30,10 @@ const H=800, WAVES=10, TAU=Math.PI*2;
 let W=600, scale=1;
 const rnd=(a,b)=>a+Math.random()*(b-a), clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
+let net=null; // Spiel auf zwei Handys: {role:'host'|'guest', peer, conn, ...}
 function resize(){
-  W=clamp(H*innerWidth/innerHeight,420,1200);
+  // Zu zweit über das Netz brauchen beide Geräte dasselbe Spielfeld.
+  W=net?.conn?600:clamp(H*innerWidth/innerHeight,420,1200);
   scale=Math.min(innerWidth/W,innerHeight/H);
   const d=window.devicePixelRatio||1;
   cv.style.width=W*scale+'px';cv.style.height=H*scale+'px';
@@ -43,6 +45,7 @@ addEventListener('resize',resize);resize();
 /* ---------- Ton ---------- */
 let audio=null, muted=false;
 function beep(f,dur=.08,type='square',vol=.05,slide=0){
+  if(net?.role==='host'&&state==='play'&&net.sfx.length<12)net.sfx.push([f,dur,type,vol,slide]);
   if(muted||!audio)return;
   const o=audio.createOscillator(), a=audio.createGain(), t=audio.currentTime;
   o.type=type;o.frequency.setValueAtTime(f,t);
@@ -132,7 +135,12 @@ function update(dt){
   for(const p of S.players){
     p.cool-=dt;p.stun-=dt;p.triple-=dt;p.rapid-=dt;
     if(p.stun>0)continue;
-    const k=KEYS[p.i], solo=S.players.length===1, other=KEYS[1];
+    if(net&&p.i===1){ // das zweite Handy bestimmt seine Position selbst
+      p.x=clamp(net.input.x??p.x,28,W-28);
+      if(net.input.fire&&p.cool<=0)shoot(p);
+      continue;
+    }
+    const k=KEYS[p.i], solo=S.players.length===1||!!net, other=KEYS[1];
     const has=c=>down.has(k[c])||(solo&&down.has(other[c]));
     let fire=has('f')||(solo&&down.has('Space'));
     p.x+=(has('r')-has('l'))*430*dt;
@@ -260,6 +268,7 @@ function draw(){
       text({triple:'3×',rapid:'⚡',bell:'🔔',gift:'🎁'}[d.kind],d.x,d.y+1,20);
     }
     for(const p of S.players)drawPlayer(p);
+    if(net?.conn){const me=S.players[net.role==='host'?0:1];text('DU',me.x,me.y-80,18,'#ffd97a');}
     for(const b of S.bits){g.globalAlpha=Math.min(1,b.life*2);disc(b.x,b.y,4,b.color);}
     for(const t of S.texts){g.globalAlpha=Math.min(1,t.life*2);text(t.text,clamp(t.x,90,W-90),t.y,20,t.color);}
     g.globalAlpha=1;
@@ -268,19 +277,19 @@ function draw(){
     S.players.forEach((p,i)=>text(`${S.players.length>1?'P'+(i+1)+'  ':''}${p.score}`,W-14,26+i*30,24,i?'#8ff0b0':S.players.length>1?'#ffb4b4':'#fff','right'));
     if(S.banner>0&&state!=='over')text(S.wave%5===0?'Der Eisriese kommt!':`Welle ${S.wave}`,W/2,H*.42,40,'#ffd97a');
     if(state==='pause')text('Pause',W/2,H/2,52);
+    if(net?.role==='guest'&&state==='play'&&performance.now()-net.seen>1500)text('Warte auf Spieler 1 …',W/2,H/2,30);
   }
   g.restore();
 }
 
 /* ---------- Menüs ---------- */
 const best=()=>+localStorage.getItem('schneeball-best')||0;
+function wakeAudio(){audio??=new (window.AudioContext||window.webkitAudioContext)();audio.resume();}
 function showMenu(html){
-  card.innerHTML=html+'<button id="one">▶ Alleine spielen</button><button id="two">👥 Zu zweit spielen</button>';
+  card.innerHTML=html+'<button id="one">▶ Alleine spielen</button><button id="two">👥 Zu zweit an einem Gerät</button><button id="online">📱📱 Zu zweit an zwei Handys</button>';
   menu.hidden=false;
-  for(const [id,n] of [['one',1],['two',2]])card.querySelector('#'+id).onclick=()=>{
-    audio??=new (window.AudioContext||window.webkitAudioContext)();audio.resume();
-    newGame(n);
-  };
+  for(const [id,n] of [['one',1],['two',2]])card.querySelector('#'+id).onclick=()=>{wakeAudio();newGame(n);};
+  card.querySelector('#online').onclick=()=>{wakeAudio();lobby();};
 }
 function intro(){
   state='menu';
@@ -293,15 +302,18 @@ function intro(){
 }
 function end(won){
   state='over';
+  if(net)net.won=won;
   const [a,b]=S.players, top=Math.max(...S.players.map(p=>p.score)), record=top>best();
   if(record)localStorage.setItem('schneeball-best',top);
   const score=b?`P1: <b>${a.score}</b> &nbsp; P2: <b>${b.score}</b><br>${a.score===b.score?'Unentschieden!':'🏆 Spieler '+(a.score>b.score?1:2)+' gewinnt!'}`:`Punkte: <b>${a.score}</b>`;
-  showMenu(`<h1>${won?'🎄 Weihnachten gerettet!':'🎁 Alle Geschenke weg!'}</h1><div class="box">${score}${record?'<br>⭐ Neuer Rekord!':''}<br>Welle ${Math.min(S.wave,WAVES)} von ${WAVES}</div>`);
+  const result=`<h1>${won?'🎄 Weihnachten gerettet!':'🎁 Alle Geschenke weg!'}</h1><div class="box">${score}${record?'<br>⭐ Neuer Rekord!':''}<br>Welle ${Math.min(S.wave,WAVES)} von ${WAVES}</div>`;
+  if(net)onlineEnd(result);else showMenu(result);
   [392,523,659,won?1046:196].forEach((f,i)=>setTimeout(()=>beep(f,.25,'triangle',.1),i*160));
 }
 
 /* ---------- Eingabe ---------- */
 function pause(on){
+  if(net?.role==='guest'){if(state==='play'||state==='pause')net.conn.send({pause:on});return;}
   if(on&&state==='play')state='pause';
   else if(!on&&state==='pause'){state='play';down.clear();pointers.clear();}
 }
@@ -318,7 +330,7 @@ cv.addEventListener('pointerdown',e=>{
   if(state==='pause')return pause(false);
   if(state!=='play')return;
   cv.setPointerCapture(e.pointerId);
-  const x=toX(e), p=S.players.length>1?S.players[x<W/2?0:1]:S.players[0];
+  const x=toX(e), p=net?S.players[net.role==='host'?0:1]:S.players.length>1?S.players[x<W/2?0:1]:S.players[0];
   pointers.set(e.pointerId,{p,x});
 });
 cv.addEventListener('pointermove',e=>{const pt=pointers.get(e.pointerId);if(pt)pt.x=toX(e);});
@@ -327,10 +339,122 @@ cv.addEventListener('contextmenu',e=>e.preventDefault());
 document.querySelector('#pause').onclick=e=>{pause(state==='play');e.target.blur();};
 document.querySelector('#mute').onclick=e=>{muted=!muted;e.target.textContent=muted?'🔇':'🔊';e.target.blur();};
 
+/* ---------- Zwei Handys: Gerät 1 rechnet das Spiel, Gerät 2 zeigt es an ---------- */
+const PEER_PREFIX='ocho-schneeball-';
+function loadPeer(){
+  return window.Peer?Promise.resolve():new Promise((ok,fail)=>{
+    const s=document.createElement('script');
+    s.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
+    s.integrity='sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR';s.crossOrigin='anonymous';
+    s.onload=ok;s.onerror=()=>{s.remove();fail();};
+    document.head.append(s);
+  });
+}
+function screen(html){
+  card.innerHTML=html+'<button class="ghost" id="back">⬅ Zurück</button>';
+  menu.hidden=false;
+  card.querySelector('#back').onclick=()=>leave();
+}
+function leave(message){
+  const n=net;net=null;n?.peer?.destroy();
+  S=null;resize();intro();
+  if(message)card.insertAdjacentHTML('afterbegin',`<div class="box">${message}</div>`);
+}
+const OFFLINE='Keine Verbindung. Prüft das Internet und versucht es nochmal, am besten beide im selben WLAN.';
+function lobby(){
+  state='menu';
+  screen(`<h1>📱 Zwei Handys</h1><div class="box">Einer erstellt das Spiel, der andere gibt den Code ein.</div>
+  <button id="create">Spiel erstellen</button>
+  <div class="box">Code vom anderen Handy<br><input id="code" inputmode="numeric" maxlength="4" autocomplete="off" style="font:inherit;font-size:30px;width:150px;text-align:center;border:0;border-radius:12px;margin-top:6px">
+  <button id="join">Mitspielen</button></div>`);
+  card.querySelector('#create').onclick=()=>host();
+  card.querySelector('#join').onclick=()=>{
+    const code=card.querySelector('#code').value.trim();
+    if(/^\d{4}$/.test(code))join(code);
+  };
+}
+async function host(){
+  const me=net={role:'host',input:{},sfx:[],sent:0};
+  screen('<h1>Verbinde …</h1>');
+  try{await loadPeer();}catch{if(net===me)leave(OFFLINE);return;}
+  if(net!==me)return;
+  const code=String(1000+Math.random()*9000|0);
+  me.peer=new Peer(PEER_PREFIX+code);
+  me.peer.on('open',()=>screen(`<h1>Euer Code</h1><div class="box" style="font-size:54px;font-weight:800;letter-spacing:8px">${code}</div><div class="box">Auf dem anderen Handy: „Zu zweit an zwei Handys“, Code eingeben, „Mitspielen“.<br>Warte auf Spieler 2 …</div>`));
+  me.peer.on('connection',c=>{
+    if(me.conn)return c.on('open',()=>c.close());
+    me.conn=c;
+    c.on('open',()=>{resize();newGame(2);});
+    c.on('data',d=>{if('pause' in d)pause(d.pause);else me.input=d;});
+    c.on('close',()=>{if(net===me)leave('Spieler 2 ist nicht mehr verbunden.');});
+  });
+  me.peer.on('error',e=>{
+    if(net!==me||me.conn)return;
+    if(e.type==='unavailable-id'){me.peer.destroy();host();}else leave(OFFLINE);
+  });
+}
+async function join(code){
+  const me=net={role:'guest',sent:0,seen:0};
+  screen('<h1>Verbinde …</h1>');
+  try{await loadPeer();}catch{if(net===me)leave(OFFLINE);return;}
+  if(net!==me)return;
+  me.peer=new Peer();
+  me.peer.on('open',()=>{
+    const c=me.peer.connect(PEER_PREFIX+code,{reliable:true});
+    c.on('open',()=>{me.conn=c;resize();});
+    c.on('data',receive);
+    c.on('close',()=>{if(net===me)leave('Die Verbindung wurde beendet.');});
+  });
+  me.peer.on('error',e=>{if(net===me&&!me.conn)leave(e.type==='peer-unavailable'?'Diesen Code gibt es nicht.':OFFLINE);});
+  setTimeout(()=>{if(net===me&&!me.conn)leave(OFFLINE);},15000);
+}
+function snapshot(){
+  const d={state,won:net.won,sfx:net.sfx.splice(0),S:{...S,queue:[],balls:S.balls.map(b=>({x:b.x,y:b.y,vx:b.vx,vy:b.vy}))}};
+  net.conn.send(d);
+}
+function receive(d){
+  const mine=S?.players[1], before=state;
+  S=d.S;net.seen=performance.now();
+  // die eigene Figur nicht zurückspringen lassen
+  if(mine&&before!=='over')S.players[1].x=mine.x;
+  else{down.clear();pointers.clear();}
+  d.sfx.forEach(a=>beep(...a));
+  if(d.state==='over'){if(before!=='over'){state='over';end(d.won);}}
+  else{state=d.state;menu.hidden=true;}
+}
+function guestStep(dt){
+  const p=S.players[1];
+  if(p.stun<=0){
+    const has=k=>down.has(KEYS[0][k])||down.has(KEYS[1][k]);
+    let fire=has('f')||down.has('Space');
+    p.x+=(has('r')-has('l'))*430*dt;
+    for(const pt of pointers.values()){p.x+=clamp(pt.x-p.x,-700*dt,700*dt);fire=true;}
+    p.x=clamp(p.x,28,W-28);
+    net.fire=fire;
+  }else net.fire=false;
+  // zwischen zwei Nachrichten weiterbewegen, damit nichts ruckelt
+  for(const o of [...S.balls,...S.ice]){o.x+=o.vx*dt;o.y+=o.vy*dt;}
+  for(const f of S.foes){f.t+=dt;if(f.type!=='boss')f.y+=f.v*dt;}
+  for(const o of S.drops)o.y+=150*dt;
+}
+function onlineEnd(result){
+  if(net.role==='host'){
+    screen(result+'<button id="again">🔁 Nochmal zusammen</button>');
+    card.querySelector('#again').onclick=()=>newGame(2);
+  }else screen(result+'<div class="box">Spieler 1 kann eine neue Runde starten.</div>');
+}
+function sync(now){
+  if(!net?.conn?.open||!S||now-net.sent<50)return;
+  net.sent=now;
+  if(net.role==='host')snapshot();
+  else net.conn.send({x:S.players[1].x,fire:state==='play'&&!!net.fire});
+}
+
 let last=performance.now();
 function frame(now){
   const dt=Math.min(.033,(now-last)/1000);last=now;
-  if(state==='play')update(dt);
+  if(state==='play'&&S)net?.role==='guest'?guestStep(dt):update(dt);
+  sync(now);
   draw();requestAnimationFrame(frame);
 }
 intro();requestAnimationFrame(frame);
