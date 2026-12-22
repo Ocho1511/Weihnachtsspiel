@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>Wichtel Pips Weihnachtswerkstatt</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+html,body{height:100%;overflow:hidden;background:#0d2344;color:#fff;font-family:"Trebuchet MS",system-ui,sans-serif}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
+.screen{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;padding:max(12px,env(safe-area-inset-top)) 12px 12px;overflow:auto;background:linear-gradient(#0d2344,#2b5c8f)}
+.screen.on{display:flex}
+h1{font-size:clamp(26px,7vw,44px);text-align:center;margin:14px 0 6px;color:#ffe08a}
+h2{font-size:24px;color:#ffe08a}
+p{font-size:18px;text-align:center;max-width:460px}
+.big{display:flex;align-items:center;gap:16px;width:min(100%,420px);margin-top:14px;padding:18px;border-radius:22px;background:#c8303c;font-size:23px;text-align:left;box-shadow:0 6px 0 #8c1c27}
+.big:nth-of-type(2){background:#2e8b4f;box-shadow:0 6px 0 #1b5c32}
+.big:nth-of-type(3){background:#d98a1c;box-shadow:0 6px 0 #99600f}
+.big span{font-size:44px}
+.bar{display:flex;justify-content:space-between;align-items:center;width:min(100%,600px);gap:10px;font-size:22px}
+.small{background:#ffffff2b;border-radius:14px;padding:10px 16px;font-size:19px}
+.small.sel{background:#ffe08a;color:#402b00}
+.row{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;justify-content:center}
+#sky{touch-action:none;width:min(100%,600px);flex:1;min-height:0;margin-top:10px;border-radius:20px;background:#123059}
+#cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;width:min(100%,480px,62vh);margin-top:16px}
+.card{aspect-ratio:1;border-radius:16px;background:#c8303c;font-size:clamp(34px,11vw,60px);box-shadow:0 4px 0 #0005}
+.card.open{background:#fff}
+.card.found{background:#b9efc4}
+#tree{touch-action:none;position:relative;flex:1;min-height:0;aspect-ratio:3/4;max-width:100%;margin-top:8px}
+#tree svg{width:100%;height:100%}
+.deco{position:absolute;transform:translate(-50%,-50%);font-size:clamp(28px,8vw,44px);pointer-events:none;animation:pop .25s}
+#palette{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;width:min(100%,520px);margin-top:8px}
+#palette button{font-size:30px;width:52px;height:52px;border-radius:14px;background:#ffffff22}
+#palette button.sel{background:#ffe08a}
+#win{position:fixed;inset:0;display:none;z-index:5;background:#000a;align-items:center;justify-content:center;flex-direction:column;padding:20px;text-align:center}
+#win.on{display:flex}
+#win .trophy{font-size:96px;animation:pop .5s}
+.flake{position:fixed;top:-30px;pointer-events:none;opacity:.7;animation:fall linear infinite;z-index:1}
+@keyframes fall{to{transform:translate(40px,110vh) rotate(360deg)}}
+@keyframes pop{from{scale:0}to{scale:1}}
+</style>
+</head>
+<body>
+
+<section class="screen on" id="menu">
+  <h1>🎄 Wichtel Pips<br>Weihnachtswerkstatt</h1>
+  <p>Hilf Pip, alles für Heiligabend vorzubereiten!</p>
+  <button class="big" data-go="catch"><span>🎁</span>Geschenke fangen</button>
+  <button class="big" data-go="memory"><span>🔔</span>Paare finden</button>
+  <button class="big" data-go="deco"><span>🎄</span>Baum schmücken</button>
+  <div class="row">
+    <button class="small level sel" data-level="0">🐣 Für Kleine</button>
+    <button class="small level" data-level="1">🦊 Für Große</button>
+    <button class="small" id="sound">🔊 Ton an</button>
+  </div>
+</section>
+
+<section class="screen" id="catch">
+  <div class="bar"><button class="small" data-go="menu">⬅ Zurück</button><div id="score"></div></div>
+  <canvas id="sky"></canvas>
+</section>
+
+<section class="screen" id="memory">
+  <div class="bar"><button class="small" data-go="menu">⬅ Zurück</button><div id="moves"></div></div>
+  <div id="cards"></div>
+</section>
+
+<section class="screen" id="deco">
+  <div class="bar"><button class="small" data-go="menu">⬅ Zurück</button><button class="small" id="undo">↩ Weg</button><button class="small" id="done">✨ Fertig</button></div>
+  <div id="tree">
+    <svg viewBox="0 0 300 400">
+      <rect x="128" y="330" width="44" height="55" fill="#7a4a21"/>
+      <path d="M150 40 L225 150 H190 L255 240 H215 L285 340 H15 L85 240 H45 L110 150 H75 Z" fill="#1f7a43" stroke="#2e9b58" stroke-width="8" stroke-linejoin="round"/>
+      <rect x="0" y="380" width="300" height="20" rx="10" fill="#eef6ff"/>
+    </svg>
+  </div>
+  <div id="palette"></div>
+</section>
+
+<div id="win">
+  <div class="trophy" id="winIcon">🌟</div>
+  <h1 id="winTitle"></h1>
+  <p id="winText"></p>
+  <div class="row"><button class="small sel" id="again">🔁 Nochmal</button><button class="small" id="home">🏠 Menü</button></div>
+</div>
+
+<script>
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+let level=0, current='menu', sound=true, audio, timers=[], raf;
+
+function tone(freqs,dur=.12){
+  if(!sound)return;
+  audio=audio||new (window.AudioContext||window.webkitAudioContext)();
+  audio.resume();
+  freqs.forEach((f,i)=>{
+    const o=audio.createOscillator(), g=audio.createGain(), t=audio.currentTime+i*dur;
+    o.type='triangle'; o.frequency.value=f;
+    g.gain.setValueAtTime(.18,t); g.gain.exponentialRampToValueAtTime(.001,t+dur*2);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t+dur*2);
+  });
+}
+
+for(let i=0;i<30;i++){
+  const f=document.createElement('div'); f.className='flake'; f.textContent='❄';
+  f.style.cssText=`left:${Math.random()*100}vw;font-size:${10+Math.random()*16}px;animation-duration:${8+Math.random()*10}s;animation-delay:${-Math.random()*18}s`;
+  document.body.append(f);
+}
+
+function show(name){
+  cancelAnimationFrame(raf); timers.forEach(clearTimeout); timers=[];
+  current=name;
+  $('#win').classList.remove('on');
+  $$('.screen').forEach(s=>s.classList.toggle('on',s.id===name));
+  if(name==='catch')startCatch();
+  if(name==='memory')startMemory();
+  if(name==='deco')startDeco();
+}
+function win(icon,title,text){
+  $('#winIcon').textContent=icon; $('#winTitle').textContent=title; $('#winText').textContent=text;
+  $('#win').classList.add('on');
+  tone([523,659,784,1047,784,1047],.15);
+}
+$$('[data-go]').forEach(b=>b.onclick=()=>{tone([660]);show(b.dataset.go)});
+$$('.level').forEach(b=>b.onclick=()=>{level=+b.dataset.level;$$('.level').forEach(x=>x.classList.toggle('sel',x===b));tone([660,880])});
+$('#sound').onclick=e=>{sound=!sound;e.target.textContent=sound?'🔊 Ton an':'🔇 Ton aus';tone([880])};
+$('#again').onclick=()=>show(current);
+$('#home').onclick=()=>show('menu');
+
+/* Geschenke fangen */
+const cv=$('#sky'), cx=cv.getContext('2d');
+let W,H,sack,things,score,spawn,last,goal;
+function size(){
+  const r=cv.getBoundingClientRect(), d=devicePixelRatio||1;
+  W=r.width;H=r.height;cv.width=W*d;cv.height=H*d;cx.setTransform(d,0,0,d,0,0);
+}
+function startCatch(){
+  size(); sack=W/2; things=[]; score=0; spawn=0; goal=level?30:12; last=performance.now();
+  hud(); raf=requestAnimationFrame(loop);
+}
+function hud(){$('#score').textContent=`🎁 ${score} / ${goal}`}
+function move(e){const r=cv.getBoundingClientRect();sack=Math.max(30,Math.min(W-30,e.clientX-r.left))}
+cv.onpointerdown=cv.onpointermove=move;
+addEventListener('keydown',e=>{
+  if(current!=='catch')return;
+  if(e.key==='ArrowLeft')sack=Math.max(30,sack-40);
+  if(e.key==='ArrowRight')sack=Math.min(W-30,sack+40);
+});
+addEventListener('resize',()=>{if(current==='catch'){size();sack=Math.min(sack,W-30)}});
+function loop(now){
+  const dt=Math.min((now-last)/1000,.05); last=now; spawn-=dt;
+  if(spawn<=0){
+    const coal=level&&Math.random()<.22;
+    things.push({x:30+Math.random()*(W-60),y:-20,coal,icon:coal?'🪨':['🎁','🍪','⭐','🧸','🍎'][Math.random()*5|0],v:H*(level?.34:.2)*(.85+Math.random()*.3)});
+    spawn=level?.75:1.2;
+  }
+  cx.clearRect(0,0,W,H);
+  cx.textAlign='center';cx.textBaseline='middle';
+  cx.fillStyle='#eef6ff';cx.fillRect(0,H-14,W,14);
+  const sy=H-52, reach=level?42:62;
+  things=things.filter(t=>{
+    t.y+=t.v*dt;
+    if(Math.abs(t.y-sy)<30&&Math.abs(t.x-sack)<reach){
+      if(t.coal){score=Math.max(0,score-2);tone([160,120])}else{score++;tone([784,1047],.07)}
+      hud();return false;
+    }
+    cx.font='40px serif';cx.fillStyle='#fff';cx.fillText(t.icon,t.x,t.y);
+    return t.y<H+30;
+  });
+  cx.font=(level?64:90)+'px serif';cx.fillStyle='#fff';cx.fillText('🧺',sack,sy);
+  cx.font='38px serif';cx.fillText('🧝',sack,sy-(level?44:56));
+  if(score>=goal)return win('🎁','Geschafft!','Der Schlitten ist voll beladen. Danke, sagt Wichtel Pip!');
+  raf=requestAnimationFrame(loop);
+}
+
+/* Paare finden */
+function startMemory(){
+  const icons=['🎅','⛄','🦌','🎄','🔔','🕯️','🍪','🎁'].sort(()=>Math.random()-.5).slice(0,level?8:6);
+  const deck=[...icons,...icons].sort(()=>Math.random()-.5);
+  let open=[], found=0, moves=0, lock=false;
+  const box=$('#cards'); box.innerHTML=''; $('#moves').textContent='Züge: 0';
+  deck.forEach(icon=>{
+    const c=document.createElement('button'); c.className='card'; c.textContent='❄️'; c.setAttribute('aria-label','Verdeckte Karte');
+    c.onclick=()=>{
+      if(lock||c.classList.contains('open'))return;
+      c.classList.add('open');c.textContent=icon;c.setAttribute('aria-label',icon);open.push(c);tone([600]);
+      if(open.length<2)return;
+      $('#moves').textContent='Züge: '+(++moves);
+      const [a,b]=open;open=[];
+      if(a.textContent===b.textContent){
+        a.classList.add('found');b.classList.add('found');tone([784,988,1175],.09);
+        if(++found===icons.length)timers.push(setTimeout(()=>win('🔔','Alle Paare gefunden!',`Du hast ${moves} Züge gebraucht.`),600));
+      }else{
+        lock=true;
+        timers.push(setTimeout(()=>{[a,b].forEach(x=>{x.classList.remove('open');x.textContent='❄️';x.setAttribute('aria-label','Verdeckte Karte')});lock=false},level?900:1500));
+      }
+    };
+    box.append(c);
+  });
+}
+
+/* Baum schmücken */
+const decos=['⭐','🔴','🔵','🟡','🕯️','🎀','🍭','🔔','🍎','❤️','🎁','⛄'];
+let pick=decos[0];
+decos.forEach((d,i)=>{
+  const b=document.createElement('button'); b.textContent=d; if(!i)b.className='sel';
+  b.onclick=()=>{pick=d;$$('#palette button').forEach(x=>x.classList.toggle('sel',x===b));tone([700])};
+  $('#palette').append(b);
+});
+function startDeco(){$$('.deco').forEach(x=>x.remove())}
+$('#tree').onpointerdown=e=>{
+  const r=$('#tree').getBoundingClientRect();
+  const s=document.createElement('div'); s.className='deco'; s.textContent=pick;
+  s.style.left=(e.clientX-r.left)/r.width*100+'%'; s.style.top=(e.clientY-r.top)/r.height*100+'%';
+  $('#tree').append(s); tone([880+Math.random()*400]);
+};
+$('#undo').onclick=()=>{const all=$$('.deco');if(all.length){all.pop().remove();tone([300])}};
+$('#done').onclick=()=>{
+  if(!$$('.deco').length)return tone([200]);
+  win('🎄','Wunderschön!','So einen tollen Baum hat Pip noch nie gesehen. Frohe Weihnachten!');
+};
+</script>
+</body>
+</html>

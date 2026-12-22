@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Operation Bescherung</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{min-height:100vh;background:linear-gradient(#0a1730,#1d3f66) fixed;color:#eef4ff;font-family:system-ui,"Segoe UI",sans-serif;font-size:18px;line-height:1.5;padding:16px}
+main{max-width:520px;margin:0 auto}
+header{display:flex;justify-content:space-between;color:#ffd97a;font-weight:700;min-height:28px}
+h1{font-size:30px;color:#ffd97a;margin:12px 0;line-height:1.2}
+.box{background:#ffffff14;border:1px solid #ffffff26;border-radius:18px;padding:18px;margin-top:14px}
+.code{font:700 30px/1.6 Consolas,monospace;letter-spacing:4px;text-align:center;color:#8ff0b0;overflow-wrap:anywhere}
+label{display:block;margin-top:14px}
+input{font:inherit;width:100%;padding:12px;border-radius:12px;border:0;margin-top:4px;text-align:center}
+button{font:inherit;font-weight:700;border:0;border-radius:12px;padding:12px 18px;background:#d63a46;color:#fff;cursor:pointer;margin-top:12px;width:100%;touch-action:manipulation}
+button.ghost{background:#ffffff22;font-weight:400}
+ul{padding-left:22px}
+.pads{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.pads button{height:100px;margin:0;opacity:.35}
+.pads button.lit{opacity:1;box-shadow:0 0 24px #fff}
+#msg{text-align:center;min-height:28px;margin-top:10px;color:#ffb4b4}
+.shake{animation:shake .35s}
+@keyframes shake{25%{translate:-10px}75%{translate:10px}}
+</style>
+</head>
+<body>
+<main>
+  <header><span id="step"></span><span id="clock"></span></header>
+  <div id="view"></div>
+  <p id="msg" role="status"></p>
+</main>
+<script>
+const view=document.querySelector('#view'), msg=document.querySelector('#msg');
+let nr=-1, start=0, penalty=0, hints=0, ticker, prize='', timers=[];
+const fmt=s=>`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+const seconds=()=>Math.floor((Date.now()-start)/1000)+penalty;
+const tick=()=>document.querySelector('#clock').textContent='⏱ '+fmt(seconds());
+const later=(f,ms)=>timers.push(setTimeout(f,ms));
+
+const puzzles=[
+ {title:'Schloss 1: Die verschlüsselte Nachricht',
+  html:'<p>An der Werkstatttür klebt ein Zettel. Der Wichtel hat jeden Buchstaben im Alphabet <b>drei Schritte weiter</b> geschoben. Wo sollt ihr suchen?</p><p class="code">VFKOLWWHQ</p>',
+  answer:'SCHLITTEN', hint:'Geht bei jedem Buchstaben drei Stellen zurück: aus V wird S.'},
+ {title:'Schloss 2: Das Gespann',
+  html:'<p>Am Schlitten hängt das nächste Schloss. Vier Rentiere: <b>Funke, Komet, Nebel, Zimt</b>. In welcher Reihenfolge laufen sie, von vorne nach hinten?</p><ul><li>Nebel läuft ganz hinten.</li><li>Zimt läuft irgendwo vor Funke.</li><li>Komet läuft direkt hinter Funke.</li></ul><p>Gebt die vier Anfangsbuchstaben ein.</p>',
+  answer:'ZFKN', hint:'Nebel ist Platz 4. Funke und Komet bilden ein Paar, und Zimt muss noch davor passen.'},
+ {title:'Schloss 3: Die Geschenke-Gleichung',
+  html:'<p>Im Schlitten liegt eine Kiste mit Zahlenschloss.</p><p class="code">🎁+🎁+🎁=36<br>🎁+🔔+🔔=22<br>🔔×⭐=35<br>⭐+🎁×🔔=?</p>',
+  answer:'67', hint:'Punktrechnung geht vor Strichrechnung.'},
+ {title:'Schloss 4: Die Lichterkette', lights:true,
+  html:'<p>Die Kiste öffnet sich, eine Lichterkette blinkt. Merkt euch die Reihenfolge und tippt sie nach.</p>',
+  hint:'Teilt euch die Farben auf oder sprecht sie laut mit.'},
+ {title:'Schloss 5: Der Tresor des Weihnachtsmanns',
+  html:'<p>Ein Tresor mit drei Ziffern. Daneben stehen Fehlversuche:</p><ul><li><b>682</b>: eine Ziffer stimmt und steht richtig.</li><li><b>645</b>: eine Ziffer stimmt, steht aber falsch.</li><li><b>206</b>: zwei Ziffern stimmen, beide stehen falsch.</li><li><b>738</b>: keine Ziffer stimmt.</li><li><b>780</b>: eine Ziffer stimmt, steht aber falsch.</li></ul>',
+  answer:'052', hint:'Fangt mit 738 an und streicht diese Ziffern überall. Was bleibt dann von 780?'}
+];
+
+function intro(){
+  clearInterval(ticker);timers.forEach(clearTimeout);nr=-1;
+  document.querySelector('#step').textContent='';document.querySelector('#clock').textContent='';msg.textContent='';
+  view.innerHTML=`<h1>🎅 Operation Bescherung</h1><div class="box"><p>Heiligabend ist in Gefahr! Ein zerstreuter Wichtel hat die Geschenke weggeschlossen und alle Codes vergessen. Knackt <b>fünf Schlösser</b>, so schnell ihr könnt.</p><p>Stift und Papier helfen. Jeder Tipp kostet 60 Sekunden.</p></div>
+  <details class="box"><summary>Für Eltern: echtes Versteck eintragen</summary><label>Versteck, zum Beispiel „im Kleiderschrank“<input id="prize" autocomplete="off"></label></details>
+  <button id="go">Los geht's</button>`;
+  document.querySelector('#go').onclick=()=>{
+    prize=document.querySelector('#prize').value.trim();
+    start=Date.now();penalty=0;hints=0;ticker=setInterval(tick,500);tick();nr=0;render();
+  };
+}
+
+function solved(){
+  timers.forEach(clearTimeout);nr++;
+  if(nr<puzzles.length){render();msg.style.color='#8ff0b0';msg.textContent='🔓 Schloss geknackt!';}else finish();
+}
+function wrong(){
+  msg.style.color='#ffb4b4';msg.textContent='🔒 Das passt noch nicht.';
+  view.classList.remove('shake');void view.offsetWidth;view.classList.add('shake');
+}
+
+function render(){
+  const p=puzzles[nr];msg.textContent='';
+  document.querySelector('#step').textContent=`🔐 ${nr+1} / ${puzzles.length}`;
+  view.innerHTML=`<h1>${p.title}</h1><div class="box">${p.html}<div id="area"></div></div><button class="ghost" id="hint">💡 Tipp (+60 s)</button>`;
+  const area=document.querySelector('#area');
+  if(p.lights)lights(area);
+  else{
+    area.innerHTML='<form><label>Eure Lösung<input autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button>Schloss öffnen</button></form>';
+    area.firstChild.onsubmit=e=>{
+      e.preventDefault();
+      area.querySelector('input').value.toUpperCase().replace(/[^A-Z0-9]/g,'')===p.answer?solved():wrong();
+    };
+  }
+  document.querySelector('#hint').onclick=e=>{
+    penalty+=60;hints++;tick();e.target.disabled=true;e.target.textContent='💡 '+p.hint;
+  };
+  scrollTo(0,0);
+}
+
+function lights(area){
+  const colors=['#e0414c','#2fae62','#3b7be0','#e8b220'], names=['Rot','Grün','Blau','Gelb'];
+  const seq=Array.from({length:7},()=>Math.random()*4|0);
+  let pos=0, busy=true;
+  area.innerHTML='<div class="pads">'+colors.map((c,i)=>`<button style="background:${c}">${names[i]}</button>`).join('')+'</div><button id="play">▶ Lichter zeigen</button>';
+  const pads=[...area.querySelectorAll('.pads button')], play=area.querySelector('#play');
+  const flash=(i,ms)=>{pads[i].classList.add('lit');later(()=>pads[i].classList.remove('lit'),ms)};
+  play.onclick=()=>{
+    busy=true;pos=0;play.disabled=true;msg.textContent='';
+    seq.forEach((c,k)=>later(()=>flash(c,400),500+k*650));
+    later(()=>{busy=false;play.disabled=false;play.textContent='🔁 Nochmal zeigen'},500+seq.length*650);
+  };
+  pads.forEach((b,i)=>b.onclick=()=>{
+    if(busy)return;
+    flash(i,200);
+    if(seq[pos]!==i){busy=true;wrong();return}
+    if(++pos===seq.length){busy=true;later(solved,400)}
+  });
+}
+
+function finish(){
+  clearInterval(ticker);
+  const total=seconds();
+  document.querySelector('#step').textContent='🔓 5 / 5';
+  view.innerHTML=`<h1>🎄 Bescherung gerettet!</h1><div class="box"><p class="code">${fmt(total)}</p><p>Eure Zeit, mit ${hints} Tipp${hints===1?'':'s'}. Frohe Weihnachten!</p><p id="where" style="margin-top:12px;font-weight:700"></p></div><button id="again">🔁 Nochmal spielen</button>`;
+  if(prize)document.querySelector('#where').textContent='🎁 Schaut mal hier nach: '+prize;
+  msg.textContent='';
+  document.querySelector('#again').onclick=intro;
+}
+intro();
+</script>
+</body>
+</html>
