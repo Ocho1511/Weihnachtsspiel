@@ -62,7 +62,8 @@ function intro(){
   document.querySelector('#step').textContent='';document.querySelector('#clock').textContent='';msg.textContent='';
   view.innerHTML=`<h1>🎅 Operation Bescherung</h1><div class="box"><p>Heiligabend ist in Gefahr! Ein zerstreuter Wichtel hat die Geschenke weggeschlossen und alle Codes vergessen. Knackt <b>fünf Schlösser</b>, so schnell ihr könnt.</p><p>Stift und Papier helfen. Jeder Tipp kostet 60 Sekunden.</p></div>
   <details class="box"><summary>Für Eltern: echtes Versteck eintragen</summary><label>Versteck, zum Beispiel „im Kleiderschrank“<input id="prize" autocomplete="off"></label></details>
-  <button id="go">Los geht's</button>`;
+  <button id="go">Los geht's</button>
+  <a href="schneeball.html" style="display:block;margin-top:12px;padding:12px;border-radius:12px;background:#ffffff22;color:#fff;text-align:center;text-decoration:none">❄️ Zum Spiel Schneeball-Alarm</a>`;
   document.querySelector('#go').onclick=()=>{
     prize=document.querySelector('#prize').value.trim();
     start=Date.now();penalty=0;hints=0;ticker=setInterval(tick,500);tick();nr=0;render();
