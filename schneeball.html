@@ -94,10 +94,12 @@ function burst(x,y,color,n=10){
 const say=(x,y,text,color='#fff')=>S.texts.push({x,y,text,color,life:1});
 
 function shoot(p){
-  const spread=p.triple>0?[-150,0,150]:[0];
-  for(const vx of spread)S.balls.push({x:p.x,y:p.y-30,vx,vy:-640,p,hit:false});
+  const spread=p.triple>0?[-150,0,150]:[0], kind=p.fire>0?'fire':p.frost>0?'ice':'';
+  for(const vx of spread)S.balls.push({x:p.x,y:p.y-30,vx,vy:-640,p,kind,seen:new Set(),hit:false});
   p.cool=p.rapid>0?.11:.25;
-  beep(420,.06,'triangle',.03,-200);
+  if(kind==='fire')beep(220,.1,'sawtooth',.03,-120);
+  else if(kind==='ice')beep(900,.07,'sine',.04,400);
+  else beep(420,.06,'triangle',.03,-200);
 }
 
 function damage(f,p,n=1){
@@ -109,13 +111,17 @@ function damage(f,p,n=1){
   burst(f.x,f.y,'#fff',f.type==='boss'?60:12);
   beep(f.type==='boss'?120:680,f.type==='boss'?.6:.08,'square',.05,f.type==='boss'?-80:300);
   if(f.type==='boss')S.shake=.6;
-  if(Math.random()<(f.type==='brocken'?.6:.09))
-    S.drops.push({x:f.x,y:f.y,kind:['triple','rapid','bell','gift'][Math.random()*4|0]});
+  if(Math.random()<(f.type==='brocken'?.6:.13)){
+    const kinds=['fire','fire','ice','ice','triple','rapid','bell','gift'];
+    S.drops.push({x:f.x,y:f.y,kind:kinds[Math.random()*kinds.length|0]});
+  }
   S.foes.splice(S.foes.indexOf(f),1);
 }
 
 function collect(d,p){
-  const label={triple:'Dreifachwurf!',rapid:'Schnellfeuer!',bell:'Glockenschlag!',gift:'Geschenk zurück!'}[d.kind];
+  const label={fire:'Feuerbälle!',ice:'Eiskugeln!',triple:'Dreifachwurf!',rapid:'Schnellfeuer!',bell:'Glockenschlag!',gift:'Geschenk zurück!'}[d.kind];
+  if(d.kind==='fire'){p.fire=8;p.frost=0;}
+  if(d.kind==='ice'){p.frost=8;p.fire=0;}
   if(d.kind==='triple')p.triple=8;
   if(d.kind==='rapid')p.rapid=8;
   if(d.kind==='gift')S.gifts=Math.min(12,S.gifts+1);
@@ -133,7 +139,7 @@ function update(dt){
     S.spawn=Math.max(.28,1.15-S.wave*.09)/(S.players.length>1?1.35:1)*rnd(.6,1.4);
   }
   for(const p of S.players){
-    p.cool-=dt;p.stun-=dt;p.triple-=dt;p.rapid-=dt;
+    p.cool-=dt;p.stun-=dt;p.triple-=dt;p.rapid-=dt;p.fire-=dt;p.frost-=dt;
     if(p.stun>0)continue;
     if(net&&p.i===1){ // das zweite Handy bestimmt seine Position selbst
       p.x=clamp(net.input.x??p.x,28,W-28);
@@ -150,18 +156,28 @@ function update(dt){
   }
   for(const b of S.balls){
     b.x+=b.vx*dt;b.y+=b.vy*dt;
-    const f=S.foes.find(f=>f.y>-f.r*.5&&Math.hypot(b.x-f.x,b.y-f.y)<f.r+8);
-    if(f){b.hit=true;burst(b.x,b.y,'#cfe8ff',4);damage(f,b.p);}
-    else if(b.y<-10){b.hit=true;b.p.combo=0;}
+    const fire=b.kind==='fire';
+    const f=S.foes.find(f=>f.y>-f.r*.5&&!b.seen.has(f)&&Math.hypot(b.x-f.x,b.y-f.y)<f.r+(fire?14:8));
+    if(f){
+      b.seen.add(f);
+      // Feuerbälle fliegen durch alle Gegner hindurch, Eiskugeln frieren sie ein
+      if(!fire)b.hit=true;
+      if(b.kind==='ice')f.frozen=f.type==='boss'?1.2:3;
+      burst(b.x,b.y,fire?'#ffb13b':'#cfe8ff',fire?8:4);
+      damage(f,b.p,fire?3:1);
+    }
+    else if(b.y<-10){b.hit=true;if(!b.seen.size)b.p.combo=0;}
   }
   S.balls=S.balls.filter(b=>!b.hit);
   for(const f of [...S.foes]){
-    f.t+=dt;f.hit-=dt;f.y+=f.v*dt;
-    if(f.type==='flitzer')f.x+=Math.sin(f.t*4)*190*dt;
+    f.hit-=dt;f.frozen-=dt;
+    const step=f.frozen>0?dt*(f.type==='boss'?.35:0):dt; // eingefroren: Gegner steht, der Riese wird langsam
+    f.t+=step;f.y+=f.v*step;
+    if(f.type==='flitzer')f.x+=Math.sin(f.t*4)*190*step;
     if(f.type==='boss'){
       f.y=Math.min(f.y,170);
       f.x=W/2+Math.sin(f.t*.8)*(W/2-110);
-      if((f.throw-=dt)<=0){
+      if((f.throw-=step)<=0){
         f.throw=S.wave===5?1.5:1;
         const p=S.players[Math.random()*S.players.length|0];
         S.ice.push({x:f.x,y:f.y+60,vx:(p.x-f.x)/(p.y-f.y-60)*330,vy:330});
@@ -203,15 +219,73 @@ function text(s,x,y,size,color='#fff',align='center'){
 }
 const flakes=Array.from({length:90},()=>({x:Math.random(),y:Math.random(),r:rnd(1,3),v:rnd(.02,.07)}));
 
+const SHORE=610; // Wasserlinie des Sees
+function poly(color,pts){
+  g.fillStyle=color;g.beginPath();
+  pts.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));
+  g.fill();
+}
+// Gipfel mit Schneekappe: x = Mitte, w = halbe Breite, h = Höhe
+function peak(x,w,h,rock,snow='#e4eefc'){
+  const at=(dx,dy)=>[x+dx*w,SHORE-dy*h];
+  poly(rock,[at(-1,0),at(-.55,.5),at(-.4,.52),at(0,1),at(.3,.68),at(.45,.66),at(1,0)]);
+  poly(snow,[at(0,1),at(.3,.68),at(.19,.6),at(.08,.69),at(-.04,.57),at(-.14,.68),at(-.23,.72)]);
+}
+function matterhorn(x,h){
+  const at=(dx,dy)=>[x+dx,SHORE-dy*h];
+  poly('#4a628c',[at(-170,0),at(-80,.36),at(-42,.62),at(-20,.9),at(2,1),at(17,.97),at(21,.84),at(52,.56),at(96,.33),at(180,0)]);
+  poly('#33496f',[at(2,1),at(17,.97),at(21,.84),at(52,.56),at(96,.33),at(180,0),at(40,0),at(14,.5)]);
+  poly('#eef5ff',[at(-20,.9),at(2,1),at(17,.97),at(21,.84),at(9,.78),at(2,.86),at(-8,.72),at(-16,.8),at(-27,.74)]);
+  poly('#dbe8fa',[at(-42,.62),at(-30,.7),at(-14,.55),at(-34,.4),at(-56,.3),at(-80,.36)]);
+}
+function mountains(){
+  peak(W*.04,230,230,'#2b416a','#b9cbe8');
+  peak(W*.34,210,190,'#2b416a','#b9cbe8');
+  peak(W*.98,260,270,'#2b416a','#b9cbe8');
+  matterhorn(W*.66,370);
+  peak(W*.17,190,170,'#1e3257');
+  peak(W*.48,160,120,'#1e3257');
+  peak(W*.9,200,150,'#1e3257');
+}
+function fir(x,y,h){
+  tri('#0f322f',x-h*.34,y,x+h*.34,y,x,y-h*.75);
+  tri('#14403a',x-h*.26,y-h*.35,x+h*.26,y-h*.35,x,y-h);
+}
+function chalet(x,y){
+  g.fillStyle='#6b4226';g.fillRect(x-34,y-36,68,36);
+  poly('#eef5ff',[[x-46,y-32],[x,y-70],[x+46,y-32],[x+36,y-30],[x,y-56],[x-36,y-30]]);
+  poly('#7c4f2e',[[x-36,y-30],[x,y-56],[x+36,y-30]]);
+  g.fillStyle='#ffd36b';for(const dx of [-25,11])g.fillRect(x+dx,y-25,14,12);
+  g.fillRect(x-5,y-44,10,9);
+  g.fillStyle='#3d2414';g.fillRect(x-6,y-18,12,18);
+  // Schweizer Fahne
+  g.fillStyle='#c9ced8';g.fillRect(x+52,y-62,2,62);
+  g.fillStyle='#d52b1e';g.fillRect(x+54,y-62,22,22);
+  g.fillStyle='#fff';g.fillRect(x+63,y-58,4,14);g.fillRect(x+58,y-53,14,4);
+}
 function scenery(t){
-  const sky=g.createLinearGradient(0,0,0,H);sky.addColorStop(0,'#081331');sky.addColorStop(1,'#25507d');
+  const sky=g.createLinearGradient(0,0,0,SHORE);
+  sky.addColorStop(0,'#060f2b');sky.addColorStop(.65,'#1f4374');sky.addColorStop(1,'#6d86b8');
   g.fillStyle=sky;g.fillRect(-20,-20,W+40,H+40);
-  disc(W-80,110,36,'#fdf3c4');disc(W-64,100,31,'#0b1a3c');
-  for(let x=20,i=0;x<W+60;x+=95,i++){
-    const y=H-90-(i%3)*18;
-    tri('#123a37',x-38,y,x+38,y,x,y-85);tri('#123a37',x-30,y-40,x+30,y-40,x,y-115);
-    g.fillStyle='#123a37';g.fillRect(x-6,y,12,90);
+  for(let i=0;i<50;i++)disc(i*137%W,i*89%300,i%7?1:1.8,`rgba(255,255,255,${.35+.3*Math.sin(t*1.5+i)})`);
+  disc(W-80,110,36,'#fdf3c4');disc(W-64,100,31,'#0a1736');
+  mountains();
+  // See mit Spiegelbild
+  const water=g.createLinearGradient(0,SHORE,0,H);water.addColorStop(0,'#2a5585');water.addColorStop(1,'#10294d');
+  g.fillStyle=water;g.fillRect(-20,SHORE,W+40,H-SHORE+20);
+  g.save();
+  g.beginPath();g.rect(-20,SHORE,W+40,H-SHORE+20);g.clip();
+  g.translate(0,SHORE);g.scale(1,-.45);g.translate(0,-SHORE);
+  g.globalAlpha*=.4;mountains();
+  g.restore();
+  for(let i=0;i<22;i++){
+    g.fillStyle='#cfe4ff33';
+    g.fillRect((i*173%(W+60))-30+Math.sin(t*.8+i)*12,SHORE+10+i*53%125,22+i%4*12,2);
   }
+  for(let i=0;i<5;i++)g.fillStyle='#fdf3c455',g.fillRect(W-80-18+Math.sin(t*2+i)*6+i*2,SHORE+18+i*22,36-i*4,3);
+  g.fillStyle='#dbe9fb';g.fillRect(-20,SHORE-3,W+40,4);
+  for(const [fx,h] of [[.02,70],[.07,52],[.44,40],[.93,60],[.98,82]])fir(W*fx,SHORE,h);
+  chalet(W*.22,SHORE);
   g.fillStyle='#e8f2ff';g.beginPath();g.moveTo(-20,H);
   for(let x=-20;x<=W+60;x+=60)g.quadraticCurveTo(x+30,H-62,x+60,H-40);
   g.lineTo(W+40,H+20);g.lineTo(-20,H+20);g.fill();
@@ -260,12 +334,19 @@ function draw(){
   if(S&&S.shake>0&&state==='play')g.translate(rnd(-8,8)*S.shake,rnd(-8,8)*S.shake);
   scenery(performance.now()/1000);
   if(S){
-    for(const f of S.foes)drawFoe(f);
-    for(const b of S.balls)disc(b.x,b.y,8,'#fff');
+    for(const f of S.foes){
+      drawFoe(f);
+      if(f.frozen>0){disc(f.x,f.y,f.r*1.15,'#8fd4ff77');text('❄',f.x+f.r*.8,f.y-f.r*.8,18);}
+    }
+    for(const b of S.balls){
+      if(b.kind==='fire'){disc(b.x,b.y+16,6,'#ff5a1f88');disc(b.x,b.y+8,9,'#ff7a1f');disc(b.x,b.y,12,'#ff9d2e');disc(b.x,b.y,6,'#ffe680');}
+      else if(b.kind==='ice'){disc(b.x,b.y,11,'#5cc8ff');disc(b.x,b.y,7,'#bfeaff');disc(b.x-3,b.y-3,3,'#fff');}
+      else disc(b.x,b.y,8,'#fff');
+    }
     for(const i of S.ice){disc(i.x,i.y,15,'#8fd4ff');disc(i.x-4,i.y-4,5,'#fff');}
     for(const d of S.drops){
-      disc(d.x,d.y,19,'#ffd97a');
-      text({triple:'3×',rapid:'⚡',bell:'🔔',gift:'🎁'}[d.kind],d.x,d.y+1,20);
+      disc(d.x,d.y,19,{fire:'#ff7a1f',ice:'#5cc8ff'}[d.kind]||'#ffd97a');
+      text({fire:'🔥',ice:'❄',triple:'3×',rapid:'⚡',bell:'🔔',gift:'🎁'}[d.kind],d.x,d.y+1,20);
     }
     for(const p of S.players)drawPlayer(p);
     if(net?.conn){const me=S.players[net.role==='host'?0:1];text('DU',me.x,me.y-80,18,'#ffd97a');}
@@ -298,7 +379,7 @@ function intro(){
   <div class="box"><b>Handy/Tablet:</b> Finger halten und ziehen.<br>
   <b>Alleine:</b> <kbd>←</kbd> <kbd>→</kbd> laufen, <kbd>Leertaste</kbd> werfen, oder Maus gedrückt halten.<br>
   <b>Zu zweit:</b> P1 <kbd>A</kbd> <kbd>D</kbd> + <kbd>W</kbd>, P2 <kbd>←</kbd> <kbd>→</kbd> + <kbd>↑</kbd>. Am Tablet hat jeder seine Bildschirmhälfte.</div>
-  <div class="box">Treffer in Serie bringen mehr Punkte. Fang die goldenen Kugeln!<br>Rekord: <b>${best()}</b></div>`);
+  <div class="box">Treffer in Serie bringen mehr Punkte. Fang die Kugeln, die besiegte Kobolde fallen lassen: <b>🔥 Feuerbälle</b> fliegen durch alle Gegner, <b>❄️ Eiskugeln</b> frieren sie ein.<br>Rekord: <b>${best()}</b></div>`);
 }
 function end(won){
   state='over';
@@ -409,7 +490,7 @@ async function join(code){
   setTimeout(()=>{if(net===me&&!me.conn)leave(OFFLINE);},15000);
 }
 function snapshot(){
-  const d={state,won:net.won,sfx:net.sfx.splice(0),S:{...S,queue:[],balls:S.balls.map(b=>({x:b.x,y:b.y,vx:b.vx,vy:b.vy}))}};
+  const d={state,won:net.won,sfx:net.sfx.splice(0),S:{...S,queue:[],balls:S.balls.map(b=>({x:b.x,y:b.y,vx:b.vx,vy:b.vy,kind:b.kind}))}};
   net.conn.send(d);
 }
 function receive(d){
@@ -434,7 +515,7 @@ function guestStep(dt){
   }else net.fire=false;
   // zwischen zwei Nachrichten weiterbewegen, damit nichts ruckelt
   for(const o of [...S.balls,...S.ice]){o.x+=o.vx*dt;o.y+=o.vy*dt;}
-  for(const f of S.foes){f.t+=dt;if(f.type!=='boss')f.y+=f.v*dt;}
+  for(const f of S.foes){if(f.frozen>0){f.frozen-=dt;continue;}f.t+=dt;if(f.type!=='boss')f.y+=f.v*dt;}
   for(const o of S.drops)o.y+=150*dt;
 }
 function onlineEnd(result){
